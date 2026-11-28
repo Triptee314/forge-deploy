@@ -1,0 +1,37 @@
+# Infrastructure only for now. Services are added here as you build them.
+# Every service gets its OWN database. No service ever connects to another's.
+services:
+  identity-db:
+    image: postgres:16
+    environment: { POSTGRES_USER: forge, POSTGRES_PASSWORD: forge, POSTGRES_DB: identity }
+    ports: ["5441:5432"]
+    volumes: ["identity-data:/var/lib/postgresql/data"]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U forge -d identity"], interval: 5s, timeout: 3s, retries: 10 }
+
+  tracker-db:
+    image: postgres:16
+    environment: { POSTGRES_USER: forge, POSTGRES_PASSWORD: forge, POSTGRES_DB: tracker }
+    ports: ["5442:5432"]
+    volumes: ["tracker-data:/var/lib/postgresql/data"]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U forge -d tracker"], interval: 5s, timeout: 3s, retries: 10 }
+
+  ai-db:
+    image: postgres:16
+    environment: { POSTGRES_USER: forge, POSTGRES_PASSWORD: forge, POSTGRES_DB: ai }
+    ports: ["5443:5432"]
+    volumes: ["ai-data:/var/lib/postgresql/data"]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U forge -d ai"], interval: 5s, timeout: 3s, retries: 10 }
+
+  nats:
+    image: nats:2.10
+    command: ["-js", "-m", "8222"]        # -js turns on JetStream (durable events, replay after downtime)
+    ports: ["4222:4222", "8222:8222"]
+
+  mailhog:                                # catches OTP emails during development
+    image: mailhog/mailhog
+    ports: ["1025:1025", "8025:8025"]     # SMTP on 1025, web inbox on http://localhost:8025
+
+volumes:
+  identity-data:
+  tracker-data:
+  ai-data:
