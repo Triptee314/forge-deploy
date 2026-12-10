@@ -1,37 +1,112 @@
-# Infrastructure only for now. Services are added here as you build them.
-# Every service gets its OWN database. No service ever connects to another's.
+# Everything in IMG Forge. Start it with:  docker compose up -d --build
+# Each service has its OWN database. Nothing connects to another service's database.
 services:
   identity-db:
     image: postgres:16
     environment: { POSTGRES_USER: forge, POSTGRES_PASSWORD: forge, POSTGRES_DB: identity }
-    ports: ["5441:5432"]
+    ports: ["127.0.0.1:5441:5432"]
     volumes: ["identity-data:/var/lib/postgresql/data"]
     healthcheck: { test: ["CMD-SHELL", "pg_isready -U forge -d identity"], interval: 5s, timeout: 3s, retries: 10 }
 
   tracker-db:
     image: postgres:16
     environment: { POSTGRES_USER: forge, POSTGRES_PASSWORD: forge, POSTGRES_DB: tracker }
-    ports: ["5442:5432"]
+    ports: ["127.0.0.1:5442:5432"]
     volumes: ["tracker-data:/var/lib/postgresql/data"]
     healthcheck: { test: ["CMD-SHELL", "pg_isready -U forge -d tracker"], interval: 5s, timeout: 3s, retries: 10 }
 
   ai-db:
     image: postgres:16
     environment: { POSTGRES_USER: forge, POSTGRES_PASSWORD: forge, POSTGRES_DB: ai }
-    ports: ["5443:5432"]
+    ports: ["127.0.0.1:5443:5432"]
     volumes: ["ai-data:/var/lib/postgresql/data"]
     healthcheck: { test: ["CMD-SHELL", "pg_isready -U forge -d ai"], interval: 5s, timeout: 3s, retries: 10 }
 
   nats:
     image: nats:2.10
-    command: ["-js", "-m", "8222"]        # -js turns on JetStream (durable events, replay after downtime)
-    ports: ["4222:4222", "8222:8222"]
+    command: ["-js", "-sd", "/data", "-m", "8222"]   # events are stored on disk, so they survive restarts
+    volumes: ["nats-data:/data"]
+    ports: ["127.0.0.1:4222:4222", "127.0.0.1:8222:8222"]
 
-  mailhog:                                # catches OTP emails during development
+  mailhog:                                            # catches the OTP emails
     image: mailhog/mailhog
-    ports: ["1025:1025", "8025:8025"]     # SMTP on 1025, web inbox on http://localhost:8025
+    ports: ["127.0.0.1:1025:1025", "127.0.0.1:8025:8025"]
+
+  identity:
+    build:
+      context: ../forge-identity
+      additional_contexts:
+        contracts: ../forge-contracts
+    environment:
+      DATABASE_URL: postgres://forge:forge@identity-db:5432/identity
+      NATS_URL: nats://nats:4222
+      SMTP_ADDR: mailhog:1025
+      OTP_SECRET: ${OTP_SECRET:-dev-only-change-me}
+      SERVICE_SECRET: ${SERVICE_SECRET:-dev-service-secret}
+    depends_on:
+      identity-db: { condition: service_healthy }
+      nats: { condition: service_started }
+      mailhog: { condition: service_started }
+    ports: ["127.0.0.1:9001:9001"]
+    restart: unless-stopped
+
+  tracker:
+    build:
+      context: ../forge-tracker
+      additional_contexts:
+        contracts: ../forge-contracts
+    environment:
+      DATABASE_URL: postgresql://forge:forge@tracker-db:5432/tracker
+      IDENTITY_ADDR: identity:9001
+      NATS_URL: nats://nats:4222
+      KEY_CACHE: /data/keycache.json
+    volumes: ["tracker-keys:/data"]
+    depends_on:
+      tracker-db: { condition: service_healthy }
+      nats: { condition: service_started }
+      identity: { condition: service_started }
+    ports: ["127.0.0.1:9002:9002"]
+    restart: unless-stopped
+
+  gateway:
+    build:
+      context: ../forge-gateway
+      additional_contexts:
+        contracts: ../forge-contracts
+    environment:
+      IDENTITY_ADDR: identity:9001
+      TRACKER_ADDR: tracker:9002
+      KEY_CACHE: /data/keycache.json
+      PORT: "8080"
+    volumes: ["gateway-keys:/data"]
+    depends_on:
+      identity: { condition: service_started }
+      tracker: { condition: service_started }
+    ports: ["8080:8080"]
+    restart: unless-stopped
+
+  ai:
+    build:
+      context: ../forge-ai
+      additional_contexts:
+        contracts: ../forge-contracts
+    environment:
+      DATABASE_URL: postgresql://forge:forge@ai-db:5432/ai
+      IDENTITY_ADDR: identity:9001
+      TRACKER_ADDR: tracker:9002
+      SERVICE_SECRET: ${SERVICE_SECRET:-dev-service-secret}
+      PORT: "3000"
+    depends_on:
+      ai-db: { condition: service_healthy }
+      identity: { condition: service_started }
+      tracker: { condition: service_started }
+    ports: ["3000:3000"]
+    restart: unless-stopped
 
 volumes:
   identity-data:
   tracker-data:
   ai-data:
+  nats-data:
+  tracker-keys:
+  gateway-keys:
