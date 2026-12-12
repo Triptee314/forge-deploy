@@ -43,12 +43,14 @@ services:
       SMTP_ADDR: mailhog:1025
       OTP_SECRET: ${OTP_SECRET:-dev-only-change-me}
       SERVICE_SECRET: ${SERVICE_SECRET:-dev-service-secret}
+      PIPELINE_SECRET: ${PIPELINE_SECRET:-dev-pipeline-secret}
     depends_on:
       identity-db: { condition: service_healthy }
       nats: { condition: service_started }
       mailhog: { condition: service_started }
     ports: ["127.0.0.1:9001:9001"]
     restart: unless-stopped
+    
 
   tracker:
     build:
@@ -78,12 +80,15 @@ services:
       TRACKER_ADDR: tracker:9002
       KEY_CACHE: /data/keycache.json
       PORT: "8080"
+      PIPELINE_SECRET: ${PIPELINE_SECRET:-dev-pipeline-secret}
+      GITHUB_WEBHOOK_SECRET: ${GITHUB_WEBHOOK_SECRET:-}
     volumes: ["gateway-keys:/data"]
     depends_on:
       identity: { condition: service_started }
       tracker: { condition: service_started }
     ports: ["8080:8080"]
     restart: unless-stopped
+    
 
   ai:
     build:
@@ -102,6 +107,7 @@ services:
       tracker: { condition: service_started }
     ports: ["3000:3000"]
     restart: unless-stopped
+    
 
 volumes:
   identity-data:
